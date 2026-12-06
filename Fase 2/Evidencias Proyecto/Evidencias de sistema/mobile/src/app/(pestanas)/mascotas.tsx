@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -57,36 +57,12 @@ function cuando(iso: string) {
   return `${d.getDate()} ${MESES[d.getMonth()]} ${hora}`;
 }
 
-// Botón redondo del encabezado (campana, perfil), con punto naranja opcional
-function BotonRedondo({
-  icono,
-  etiqueta,
-  onPress,
-  punto,
-}: {
-  icono: ComponentProps<typeof MaterialCommunityIcons>['name'];
-  etiqueta: string;
-  onPress: () => void;
-  punto?: boolean;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={punto ? `${etiqueta}, tienes pendientes` : etiqueta}
-      style={({ pressed }) => [estilos.botonRedondo, pressed && { opacity: 0.7 }]}
-    >
-      <MaterialCommunityIcons name={icono} size={24} color={color.texto} />
-      {punto ? <View style={estilos.punto} /> : null}
-    </Pressable>
-  );
-}
+
 
 export default function Mascotas() {
   const [mascotas, setMascotas] = useState<Mascota[]>([]);
   const [nombreTutor, setNombreTutor] = useState('');
   const [proximo, setProximo] = useState<Recordatorio | null>(null);
-  const [pendientes, setPendientes] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState('');
@@ -111,7 +87,6 @@ export default function Mascotas() {
         .filter((r) => new Date(r.fecha_programada).getTime() >= Date.now())
         .sort((a, b) => a.fecha_programada.localeCompare(b.fecha_programada));
       setProximo(futuros[0] ?? null);
-      setPendientes(abiertos.length);
     } catch (e) {
       // Token vencido o inválido → volver al login
       if (e instanceof ErrorApi && e.status === 401) {
@@ -170,12 +145,6 @@ export default function Mascotas() {
           </Text>
           <Text style={estilos.titulo}>Tus mascotas</Text>
         </View>
-        <BotonRedondo
-          icono="bell-outline"
-          etiqueta="Recordatorios"
-          onPress={() => router.push('/recordatorios')}
-          punto={pendientes > 0}
-        />
       </View>
 
       {cargando ? (
@@ -262,16 +231,7 @@ const estilos = StyleSheet.create({
   },
   saludo: { fontFamily: fuente.seminegrita, fontSize: 15, color: color.textoSuave },
   titulo: { fontFamily: fuente.titulo, fontSize: 28, color: color.texto },
-  botonRedondo: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: color.tarjeta,
-    borderWidth: 1,
-    borderColor: color.borde,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  
   punto: {
     position: 'absolute',
     top: 9,
