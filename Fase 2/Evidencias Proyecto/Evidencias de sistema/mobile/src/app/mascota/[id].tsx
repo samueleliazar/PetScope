@@ -361,10 +361,11 @@ export default function FichaMascota() {
               titulo="Próxima dosis"
               detalle={
                 proxima
-                  ? `${proxima.nombre} · ${fechaLarga(proxima.fecha_proxima_dosis!)}`
+                  ? `${proxima.nombre} · ${fechaLarga(proxima.fecha_proxima_dosis!)} · Marcar, posponer o cancelar`
                   : 'Sin dosis pendientes'
               }
               aviso={!!proxima}
+              onPress={proxima ? () => router.push('/recordatorios') : undefined}
             />
             <FilaOpcion
               icono="nfc-variant"
