@@ -12,6 +12,7 @@ type Estado = 'Pendiente' | 'Enviado' | 'Realizado' | 'Pospuesto' | 'Cancelado';
 
 type Recordatorio = {
   _id: string;
+  id_evento?: string | null;
   id_mascota: { _id: string; nombre: string } | null;
   titulo: string;
   mensaje: string;
@@ -56,6 +57,20 @@ function cuando(iso: string) {
   if (d.toDateString() === ahora.toDateString()) return `hoy ${hora}`;
   if (d.toDateString() === manana.toDateString()) return `mañana ${hora}`;
   return `${d.getDate()} ${MESES[d.getMonth()]} ${hora}`;
+}
+
+// Recordatorios antiguos de próximas dosis: guardan solo la fecha (medianoche UTC), sin hora
+function soloFecha(r: Recordatorio) {
+  return !!r.id_evento && r.fecha_evento.endsWith('T00:00:00.000Z');
+}
+
+// Fecha del EVENTO (no la del aviso). Si solo tiene fecha, se usa ese día a las 09:00
+function fechaEvento(r: Recordatorio) {
+  if (soloFecha(r)) {
+    const [a, m, d] = r.fecha_evento.slice(0, 10).split('-').map(Number);
+    return new Date(a, m - 1, d, 9, 0);
+  }
+  return new Date(r.fecha_evento);
 }
 
 // Título del grupo de un mes: "diciembre" (este año) o "enero 2027"
@@ -207,21 +222,21 @@ export default function Recordatorios() {
   const ahora = Date.now();
   const proximos = recordatorios
     .filter((r) => ABIERTOS.includes(r.estado))
-    .sort((a, b) => a.fecha_programada.localeCompare(b.fecha_programada));
+    .sort((a, b) => fechaEvento(a).getTime() - fechaEvento(b).getTime());
   const completados = recordatorios
     .filter((r) => !ABIERTOS.includes(r.estado))
-    .sort((a, b) => b.fecha_programada.localeCompare(a.fecha_programada));
+    .sort((a, b) => fechaEvento(b).getTime() - fechaEvento(a).getTime());
 
   // El más urgente: el primero de la lista, si es dentro de las próximas 48 horas (o ya pasó)
   const urgenteId =
-    proximos[0] && new Date(proximos[0].fecha_programada).getTime() <= ahora + 2 * DIA ? proximos[0]._id : null;
+        proximos[0] && fechaEvento(proximos[0]).getTime() <= ahora + 2 * DIA ? proximos[0]._id : null;
 
   const secciones =
     vista === 'proximos'
       ? agrupar(proximos, (r) =>
-          new Date(r.fecha_programada).getTime() <= ahora + 7 * DIA ? 'esta semana' : tituloMes(r.fecha_programada)
+          fechaEvento(r).getTime() <= ahora + 7 * DIA ? 'esta semana' : tituloMes(fechaEvento(r).toISOString())
         )
-      : agrupar(completados, (r) => tituloMes(r.fecha_programada, true));
+      : agrupar(completados, (r) => tituloMes(fechaEvento(r).toISOString(), true));
 
   const subtitulo =
     proximos.length === 0
@@ -279,9 +294,19 @@ export default function Recordatorios() {
           renderItem={({ item }) => {
             const abierto = ABIERTOS.includes(item.estado);
             const urgente = item._id === urgenteId;
-            const atrasado = abierto && new Date(item.fecha_programada).getTime() < ahora;
-            const fecha = new Date(item.fecha_programada);
-            const detalle = [item.id_mascota?.nombre, cuando(item.fecha_programada)].filter(Boolean).join(' · ');
+                        const fecha = fechaEvento(item); // fecha del EVENTO, no la del aviso
+            const atrasado = abierto && fecha.getTime() < ahora;
+            const detalle = [
+              item.id_mascota?.nombre,
+              soloFecha(item) ? `${fecha.getDate()} ${MESES[fecha.getMonth()]}` : cuando(fecha.toISOString()),
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            // Próximo aviso, solo si todavía queda alguno por enviar
+            const proximoAviso =
+              abierto && item.estado !== 'Enviado' && new Date(item.fecha_programada).getTime() > ahora
+                ? cuando(item.fecha_programada)
+                : null;
 
             return (
               <Pressable
@@ -315,6 +340,9 @@ export default function Recordatorios() {
                     <Text style={estilos.mensaje} numberOfLines={1}>
                       {item.mensaje}
                     </Text>
+                  ) : null}
+                  {proximoAviso ? (
+                    <Text style={estilos.aviso}>Te avisamos: {proximoAviso}</Text>
                   ) : null}
                   {atrasado || item.estado === 'Enviado' || item.estado === 'Pospuesto' || item.estado === 'Cancelado' ? (
                     <View style={estilos.chips}>
@@ -464,4 +492,5 @@ const estilos = StyleSheet.create({
     ...sombraFlotante,
   },
   botonFlotanteTexto: { fontFamily: fuente.titulo, fontSize: 16, color: color.blanco },
+  aviso: { fontFamily: fuente.negrita, fontSize: 12, color: color.marca, marginTop: 3 },
 });
