@@ -108,7 +108,7 @@ export default function NuevoEvento() {
       // Si tiene próxima fecha y es futura, el backend creó un recordatorio (HU15)
       Alert.alert(
         'Registro guardado',
-        conRecordatorio ? 'Te avisaremos 48 horas antes de la próxima fecha.' : undefined,
+        conRecordatorio ? 'Te avisaremos el día anterior y ese día una hora antes' : undefined,
         [{ text: 'OK', onPress: () => router.back() }]
       );
     } catch (e) {
@@ -227,7 +227,7 @@ export default function NuevoEvento() {
           {conRecordatorio && (
             <View style={estilos.aviso}>
               <MaterialCommunityIcons name="bell-ring-outline" size={22} color={color.marca} />
-              <Text style={estilos.avisoTexto}>Te avisaremos 48 horas antes de la próxima fecha.</Text>
+              <Text style={estilos.avisoTexto}>Te avisaremos el día anterior y ese día una hora antes</Text>
             </View>
           )}
 

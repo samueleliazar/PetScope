@@ -210,7 +210,7 @@ export default function NuevoRecordatorio() {
         <View style={estilos.fila}>
           <View style={{ flex: 3 }}>
             <CampoFecha
-              etiqueta="Fecha"
+              etiqueta="Fecha del evento"
               valor={fecha}
               onCambiar={(v) => {
                 setFecha(v);
@@ -237,8 +237,7 @@ export default function NuevoRecordatorio() {
 
         {mostrarAviso ? (
           <Text style={estilos.aviso}>
-            🔔 Te avisaremos el {mostrarFecha(fecha)} a las {hora}. Los recordatorios se revisan una vez
-            por hora, así que el aviso puede llegar hasta una hora después.
+            🔔 Te avisaremos 12 horas antes y 1 hora antes del evento ({mostrarFecha(fecha)} a las {hora}).
           </Text>
         ) : null}
 
