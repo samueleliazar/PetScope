@@ -3,6 +3,7 @@ import { isValidObjectId } from 'mongoose';
 import { Recordatorio, ESTADOS_RECORDATORIO } from '../models/Recordatorio';
 import { Mascota } from '../models/Mascota';
 import { requiereAuth } from '../middleware/auth';
+import { calcularAvisos } from '../services/recordatorios';
 
 export const recordatoriosRouter = Router();
 recordatoriosRouter.use(requiereAuth);
@@ -65,6 +66,9 @@ recordatoriosRouter.post('/', async (req, res) => {
     return;
   }
 
+  // La fecha y hora que elige el tutor es la del EVENTO; se avisa 12 h y 1 h antes
+  const [primerAviso, ...siguientes] = calcularAvisos(cuando);
+
   const recordatorio = await Recordatorio.create({
     id_mascota,
     id_tutor: res.locals.tutorId,
@@ -72,7 +76,8 @@ recordatoriosRouter.post('/', async (req, res) => {
     titulo: titulo.trim(),
     mensaje: mensaje.trim(),
     fecha_evento: cuando,
-    fecha_programada: cuando, // una tarea general se avisa en la fecha indicada
+    fecha_programada: primerAviso,
+    avisos_pendientes: siguientes,
     tipo_recordatorio: 'Tarea General',
   });
 
@@ -139,6 +144,7 @@ recordatoriosRouter.patch('/:id/posponer', async (req, res) => {
   }
 
   recordatorio.fecha_programada = nueva;
+  recordatorio.set('avisos_pendientes', []); // al posponer queda un solo aviso, en la fecha nueva
   recordatorio.estado = 'Pospuesto';
   await recordatorio.save();
 
