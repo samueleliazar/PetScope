@@ -27,6 +27,8 @@ type Recordatorio = {
   _id: string;
   titulo: string;
   fecha_programada: string;
+  fecha_evento: string;
+  id_evento?: string | null;
   estado: string;
   id_mascota: { _id: string; nombre: string } | null;
 };
@@ -56,6 +58,14 @@ function cuando(iso: string) {
   if (d.toDateString() === manana.toDateString()) return `Mañana ${hora}`;
   return `${d.getDate()} ${MESES[d.getMonth()]} ${hora}`;
 }
+// Fecha del EVENTO. Los recordatorios antiguos de próximas dosis guardan solo la fecha: ese día a las 09:00
+function fechaEvento(r: Recordatorio) {
+  if (r.id_evento && r.fecha_evento.endsWith('T00:00:00.000Z')) {
+    const [a, m, d] = r.fecha_evento.slice(0, 10).split('-').map(Number);
+    return new Date(a, m - 1, d, 9, 0);
+  }
+  return new Date(r.fecha_evento);
+}
 
 
 
@@ -84,8 +94,8 @@ export default function Mascotas() {
 
       const abiertos = recordatorios.filter((r) => ABIERTOS.includes(r.estado));
       const futuros = abiertos
-        .filter((r) => new Date(r.fecha_programada).getTime() >= Date.now())
-        .sort((a, b) => a.fecha_programada.localeCompare(b.fecha_programada));
+        .filter((r) => fechaEvento(r).getTime() >= Date.now())
+        .sort((a, b) => fechaEvento(a).getTime() - fechaEvento(b).getTime());
       setProximo(futuros[0] ?? null);
     } catch (e) {
       // Token vencido o inválido → volver al login
@@ -121,11 +131,11 @@ export default function Mascotas() {
       style={({ pressed }) => [estilos.aviso, pressed && { opacity: 0.85 }]}
       onPress={() => router.push('/recordatorios')}
       accessibilityRole="button"
-      accessibilityLabel={`Próximo recordatorio: ${cuando(proximo.fecha_programada)}, ${proximo.titulo}`}
+      accessibilityLabel={`Próximo recordatorio: ${cuando(fechaEvento(proximo).toISOString())}, ${proximo.titulo}`}
     >
       <MaterialCommunityIcons name="bell-ring-outline" size={22} color={color.alertaTexto} />
       <Text style={estilos.avisoTexto} numberOfLines={2}>
-        <Text style={estilos.avisoFuerte}>{cuando(proximo.fecha_programada)}</Text>
+        <Text style={estilos.avisoFuerte}>{cuando(fechaEvento(proximo).toISOString())}</Text>
         {` · ${proximo.titulo}${proximo.id_mascota ? ` de ${proximo.id_mascota.nombre}` : ''}`}
       </Text>
       <MaterialCommunityIcons name="chevron-right" size={22} color={color.alertaTexto} />
