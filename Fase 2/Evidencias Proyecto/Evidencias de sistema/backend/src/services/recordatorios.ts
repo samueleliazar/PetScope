@@ -1,7 +1,12 @@
 import { Types } from 'mongoose';
 import { Recordatorio } from '../models/Recordatorio';
 import { enviarPush } from './push';
-const HORAS_ANTES = 48;
+
+// Se avisa 12 horas y 1 hora antes del evento
+const HORAS_ANTES = [12, 1];
+// Las próximas dosis del historial guardan solo la fecha: se asume que el evento es a esta hora (Chile)
+const HORA_DOSIS_CHILE = 9;
+const HORA = 60 * 60 * 1000;
 
 // Qué tipo de recordatorio genera cada tipo de registro del historial
 const TIPO_POR_REGISTRO: Record<string, string> = {
@@ -24,6 +29,24 @@ interface DatosEvento {
   fecha_proxima_dosis?: Date | null;
 }
 
+// Momentos de aviso para un evento: 12 h y 1 h antes, solo los que aún no pasaron.
+// Si ya no queda ninguno (el evento es en menos de 1 hora), se avisa ahora.
+export function calcularAvisos(evento: Date, ahora = new Date()): Date[] {
+  const futuros = HORAS_ANTES.map((h) => new Date(evento.getTime() - h * HORA)).filter((d) => d > ahora);
+  return futuros.length > 0 ? futuros : [ahora];
+}
+
+// Fecha guardada como "solo fecha" (medianoche UTC) → ese día a la hora indicada, hora de Chile.
+// Chile cambia entre UTC-3 y UTC-4 durante el año, por eso se calcula con la zona horaria real.
+export function aHoraDeChile(fecha: Date, hora: number): Date {
+  let instante = Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth(), fecha.getUTCDate(), hora + 3);
+  const horaLocal = Number(
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Santiago', hour: 'numeric', hourCycle: 'h23' }).format(instante)
+  );
+  instante += (hora - horaLocal) * HORA;
+  return new Date(instante);
+}
+
 // Crea, actualiza o borra el recordatorio de un registro según su próxima dosis (HU15)
 export async function sincronizarRecordatorioDeEvento(mascota: DatosMascota, evento: DatosEvento) {
   // Solo se tocan los que aún no se envían ni se resuelven
@@ -34,41 +57,38 @@ export async function sincronizarRecordatorioDeEvento(mascota: DatosMascota, eve
 
   const proxima = evento.fecha_proxima_dosis;
   const tipo = TIPO_POR_REGISTRO[evento.tipo_registro];
+  const momento = proxima ? aHoraDeChile(proxima, HORA_DOSIS_CHILE) : null;
 
   // Sin próxima dosis, tipo sin recordatorio (Peso) o fecha ya pasada → no debe haber recordatorio
-  if (!proxima || !tipo || proxima <= new Date()) {
+  if (!proxima || !momento || !tipo || momento <= new Date()) {
     if (pendiente) await pendiente.deleteOne();
     return;
   }
 
-  // 48 h antes; si ya estamos dentro de esas 48 h, se programa para ahora
-  const fechaProgramada = new Date(
-    Math.max(proxima.getTime() - HORAS_ANTES * 60 * 60 * 1000, Date.now())
-  );
+  const [primerAviso, ...siguientes] = calcularAvisos(momento);
   const fechaTexto = proxima.toLocaleDateString('es-CL', { timeZone: 'UTC' });
   const titulo = `${evento.nombre} de ${mascota.nombre}`;
   const mensaje = `${mascota.nombre} tiene ${evento.nombre} programada para el ${fechaTexto}`;
 
+  const datos = {
+    titulo,
+    mensaje,
+    fecha_evento: momento,
+    fecha_programada: primerAviso,
+    avisos_pendientes: siguientes,
+    estado: 'Pendiente',
+    tipo_recordatorio: tipo,
+  };
+
   if (pendiente) {
-    pendiente.set({
-      titulo,
-      mensaje,
-      fecha_evento: proxima,
-      fecha_programada: fechaProgramada,
-      estado: 'Pendiente',
-      tipo_recordatorio: tipo,
-    });
+    pendiente.set(datos);
     await pendiente.save();
   } else {
     await Recordatorio.create({
+      ...datos,
       id_mascota: mascota._id,
       id_tutor: mascota.id_tutor,
       id_evento: evento._id,
-      titulo,
-      mensaje,
-      fecha_evento: proxima,
-      fecha_programada: fechaProgramada,
-      tipo_recordatorio: tipo,
     });
   }
 }
@@ -80,11 +100,20 @@ export async function eliminarRecordatorioDeEvento(idEvento: Types.ObjectId) {
     estado: { $in: ['Pendiente', 'Pospuesto'] },
   });
 }
+
 const ESTADOS_POR_ENVIAR = ['Pendiente', 'Pospuesto'];
 const MAXIMO_POR_VUELTA = 200;
 
+// "En 12 horas: " / "En 1 hora: " (vacío si el evento es ahora o ya pasó)
+function cuantoFalta(evento: Date, ahora: Date) {
+  const horas = Math.round((evento.getTime() - ahora.getTime()) / HORA);
+  if (horas >= 2) return `En ${horas} horas: `;
+  if (horas === 1) return 'En 1 hora: ';
+  return '';
+}
+
 // HU16: envía el push de los recordatorios cuya hora de aviso ya llegó.
-// Lo llama Cloud Scheduler cada hora (ruta POST /tareas/recordatorios).
+// Lo llama Cloud Scheduler (ruta POST /tareas/recordatorios).
 export async function enviarRecordatoriosPendientes() {
   const candidatos = await Recordatorio.find({
     estado: { $in: ESTADOS_POR_ENVIAR },
@@ -96,17 +125,29 @@ export async function enviarRecordatoriosPendientes() {
 
   let enviados = 0;
   for (const r of candidatos) {
-    // Se marca como Enviado ANTES de mandar el push; si dos llamadas llegan juntas,
-    // solo una lo "toma" y el aviso no se repite
+    const ahora = new Date();
+    // Avisos que quedan después de este (los que ya pasaron se saltan)
+    // Mongoose tipa mal los arreglos de fechas; con .lean() llegan como Date normales
+    const avisos = (r.avisos_pendientes ?? []) as unknown as Date[];
+    const siguientes = avisos.filter((d) => d.getTime() > ahora.getTime());
+    const cambios =
+      siguientes.length > 0
+        ? // Queda otro aviso: se reprograma y el recordatorio sigue pendiente
+          { fecha_programada: siguientes[0], avisos_pendientes: siguientes.slice(1), fecha_entrega: ahora }
+        : // Era el último aviso
+          { estado: 'Enviado', avisos_pendientes: [], fecha_entrega: ahora };
+
+    // Se actualiza ANTES de mandar el push y solo si nadie lo tomó antes (misma fecha_programada):
+    // si dos llamadas llegan juntas, el aviso no se repite
     const tomado = await Recordatorio.findOneAndUpdate(
-      { _id: r._id, estado: { $in: ESTADOS_POR_ENVIAR } },
-      { estado: 'Enviado', fecha_entrega: new Date() }
+      { _id: r._id, estado: { $in: ESTADOS_POR_ENVIAR }, fecha_programada: r.fecha_programada },
+      cambios
     );
     if (!tomado) continue;
 
     await enviarPush(r.id_tutor, {
       titulo: `🔔 ${r.titulo}`,
-      cuerpo: r.mensaje,
+      cuerpo: `${cuantoFalta(new Date(r.fecha_evento), ahora)}${r.mensaje}`,
       datos: { idMascota: String(r.id_mascota), idRecordatorio: String(r._id) },
     });
     enviados++;

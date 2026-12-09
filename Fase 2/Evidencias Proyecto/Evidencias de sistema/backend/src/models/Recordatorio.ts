@@ -13,6 +13,7 @@ const recordatorioSchema = new Schema(
     mensaje: { type: String, required: true, trim: true },
     fecha_evento: { type: Date, required: true }, // fecha real de la dosis o tarea
     fecha_programada: { type: Date, required: true }, // cuándo se envía la notificación
+    avisos_pendientes: { type: [Date], default: [] }, // fechas de avisos pendientes
     fecha_entrega: { type: Date, default: null },
     estado: { type: String, enum: ESTADOS_RECORDATORIO, default: 'Pendiente' },
     tipo_recordatorio: { type: String, enum: TIPOS_RECORDATORIO, required: true },
