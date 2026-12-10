@@ -66,7 +66,11 @@ function fechaEvento(r: Recordatorio) {
   }
   return new Date(r.fecha_evento);
 }
-
+function tituloConMascota(r: Recordatorio) {
+  const nombre = r.id_mascota?.nombre;
+  if (!nombre || r.titulo.toLowerCase().includes(nombre.toLowerCase())) return r.titulo;
+  return `${r.titulo} de ${nombre}`;
+}
 
 
 export default function Mascotas() {
@@ -131,12 +135,12 @@ export default function Mascotas() {
       style={({ pressed }) => [estilos.aviso, pressed && { opacity: 0.85 }]}
       onPress={() => router.push('/recordatorios')}
       accessibilityRole="button"
-      accessibilityLabel={`Próximo recordatorio: ${cuando(fechaEvento(proximo).toISOString())}, ${proximo.titulo}`}
+      accessibilityLabel={`Próximo recordatorio: ${cuando(fechaEvento(proximo).toISOString())}, ${tituloConMascota(proximo)}`}
     >
       <MaterialCommunityIcons name="bell-ring-outline" size={22} color={color.alertaTexto} />
       <Text style={estilos.avisoTexto} numberOfLines={2}>
         <Text style={estilos.avisoFuerte}>{cuando(fechaEvento(proximo).toISOString())}</Text>
-        {` · ${proximo.titulo}${proximo.id_mascota ? ` de ${proximo.id_mascota.nombre}` : ''}`}
+        {` · ${tituloConMascota(proximo)}`}
       </Text>
       <MaterialCommunityIcons name="chevron-right" size={22} color={color.alertaTexto} />
     </Pressable>
